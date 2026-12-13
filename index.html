@@ -80,8 +80,10 @@ out.lastIncome=Date.now();return out;
 function cloudMenu(){
 show('<b>Облачные копии · тест</b><p>Не защищённый мультиплеер. Сохранение и загрузка вручную.</p><input id="ce" type="email" autocomplete="email" placeholder="Email"><input id="cp" type="password" autocomplete="current-password" placeholder="Пароль"><button id="ci">Войти</button><button id="cr">Регистрация</button><button id="cs">Сохранить</button><button id="cl">Загрузить</button><button id="co">Выйти</button><p id="cm" role="status"></p>');
 const email=$('ce'),pass=$('cp'),msg=$('cm');
+const statusButton=document.createElement('button');statusButton.textContent='Проверить аккаунт';msg.before(statusButton);
 function run(fn){return async()=>{if(cloudBusy)return;cloudBusy=true;msg.textContent='Подождите…';try{if(!cloudClient){const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm');cloudClient=createClient('https://lsexjoqgxlvnykhjeygl.supabase.co','sb_publishable_RIFnqbV95WQUTPyy5aa90w_KFxEAJp1')}await fn(cloudClient)}catch(e){msg.textContent='Ошибка: '+e.message}finally{cloudBusy=false;pass.value=''}}}
 async function uid(c){const {data,error}=await c.auth.getUser();if(error||!data.user)throw Error('Сначала войдите');return data.user.id}
+statusButton.onclick=run(async c=>{const {data,error}=await c.auth.getUser();if(error||!data.user){msg.textContent='Нет подтверждённого входа. Войдите в аккаунт.';return}msg.textContent='Аккаунт: '+(data.user.email||'Вход подтверждён')});
 $('ci').onclick=run(async c=>{const {error}=await c.auth.signInWithPassword({email:email.value.trim(),password:pass.value});if(error)throw error;msg.textContent='Вход выполнен'});
 $('cr').onclick=run(async c=>{const {data,error}=await c.auth.signUp({email:email.value.trim(),password:pass.value});if(error)throw error;msg.textContent=data.session?'Аккаунт создан':'Подтвердите почту'});
 $('co').onclick=run(async c=>{const {error}=await c.auth.signOut();if(error)throw error;msg.textContent='Вы вышли'});
