@@ -20,7 +20,7 @@ create policy own_insert on public.ek_cloud_backups for insert to authenticated 
 create policy own_update on public.ek_cloud_backups for update to authenticated using ((select auth.uid()) = id) with check ((select auth.uid()) = id);
 -- Server owns the backup version; ignore client-supplied timestamps.
 create or replace function public.ek_stamp_cloud_backup()
-returns trigger language plpgsql security invoker set search_path = '' as $
+returns trigger language plpgsql security invoker set search_path = '' as $ek_stamp$
 begin
  if tg_op = 'UPDATE' then
   new.updated_at := greatest(clock_timestamp(), old.updated_at + interval '1 microsecond');
@@ -29,7 +29,7 @@ begin
  end if;
  return new;
 end;
-$;
+$ek_stamp$;
 drop trigger if exists ek_stamp_cloud_backup on public.ek_cloud_backups;
 create trigger ek_stamp_cloud_backup before insert or update on public.ek_cloud_backups
 for each row execute function public.ek_stamp_cloud_backup();
