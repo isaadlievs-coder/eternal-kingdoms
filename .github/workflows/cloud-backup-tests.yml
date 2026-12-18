@@ -85,3 +85,81 @@ jobs:
           assert status in (401, 403), ("anonymous read", status)
           print("Auth and REST isolation checks passed")
           PY
+  auth-email:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.39.2
+      - name: Enable confirmation in isolated stack
+        run: |
+          if [ ! -f supabase/config.toml ]; then supabase init; fi
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("supabase/config.toml")
+          s = p.read_text()
+          s, n = re.subn(r"(?m)^enable_confirmations\s*=\s*false\s*$", "enable_confirmations = true", s, count=1)
+          assert n == 1
+          p.write_text(s)
+          PY
+          supabase start
+      - name: Verify email confirmation and password recovery
+        run: |
+          export ANON_KEY="$(supabase status -o env | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p')"
+          test -n "$ANON_KEY"
+          python3 - <<'PY'
+          import json, os, re, html, time, uuid, urllib.request, urllib.error, urllib.parse
+          base = "http://127.0.0.1:54321"
+          mail = "http://127.0.0.1:54324"
+          key = os.environ["ANON_KEY"]
+          def call(path, body, method="POST", token=None):
+              req = urllib.request.Request(base + "/auth/v1/" + path, data=json.dumps(body).encode(), method=method, headers={"apikey":key,"Authorization":"Bearer "+(token or key),"Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as res:
+                      return res.status, json.load(res)
+              except urllib.error.HTTPError as err:
+                  return err.code, {}
+          def mail_json(path):
+              with urllib.request.urlopen(mail + path, timeout=10) as res:
+                  return json.load(res)
+          def token_from_mail(email, kind):
+              for _ in range(30):
+                  query = urllib.parse.urlencode({"query":"to:"+email})
+                  for msg in mail_json("/api/v1/search?"+query).get("messages") or []:
+                      detail = mail_json("/api/v1/message/"+msg["ID"])
+                      for link in re.findall(r'https?://[^\s"<>]+', html.unescape(detail.get("HTML",""))):
+                          u = urllib.parse.urlsplit(link)
+                          q = urllib.parse.parse_qs(u.query)
+                          if u.path == "/auth/v1/verify" and q.get("type") == [kind] and q.get("token"):
+                              return q["token"][0]
+                  time.sleep(1)
+              raise AssertionError("Expected local email not received: "+kind)
+          email = uuid.uuid4().hex+"@example.com"
+          old = "LocalTest!9-"+uuid.uuid4().hex
+          new = "LocalTest!9-"+uuid.uuid4().hex
+          credentials = {"email":email,"password":old}
+          status, _ = call("signup", credentials)
+          assert status in (200,201), status
+          status, _ = call("token?grant_type=password", credentials)
+          assert status in (400,401,403), status
+          token = token_from_mail(email,"signup")
+          status, _ = call("verify", {"type":"signup","token_hash":token})
+          assert status == 200, status
+          status, _ = call("token?grant_type=password", credentials)
+          assert status == 200, status
+          time.sleep(2)
+          status, _ = call("recover", {"email":email})
+          assert status == 200, status
+          token = token_from_mail(email,"recovery")
+          status, session = call("verify", {"type":"recovery","token_hash":token})
+          assert status == 200, status
+          status, _ = call("user", {"password":new}, "PUT", session["access_token"])
+          assert status == 200, status
+          status, _ = call("token?grant_type=password", credentials)
+          assert status in (400,401,403), status
+          status, _ = call("token?grant_type=password", {"email":email,"password":new})
+          assert status == 200, status
+          print("Confirmation and recovery checks passed")
+          PY
