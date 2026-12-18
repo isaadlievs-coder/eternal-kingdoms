@@ -28,3 +28,60 @@ jobs:
         run: psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f supabase/cloud-backups.sql
       - name: Run RLS regression tests
         run: supabase test db
+  auth-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.39.2
+      - name: Start isolated Auth and REST services
+        run: |
+          if [ ! -f supabase/config.toml ]; then supabase init; fi
+          supabase start
+          psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f supabase/cloud-backups.sql
+      - name: Verify real user tokens and backup isolation
+        run: |
+          export ANON_KEY="$(supabase status -o env | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p')"
+          test -n "$ANON_KEY"
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error, uuid
+          key = os.environ["ANON_KEY"]
+          base = "http://127.0.0.1:54321"
+          def call(path, method="GET", body=None, token=None):
+              headers = {"apikey": key, "Authorization": "Bearer " + (token or key), "Content-Type": "application/json", "Prefer": "return=representation"}
+              req = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode(), headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      raw = response.read()
+                      return response.status, json.loads(raw) if raw else None
+              except urllib.error.HTTPError as error:
+                  return error.code, None
+          def account():
+              credentials = {"email": uuid.uuid4().hex + "@example.com", "password": "LocalTest!9-" + uuid.uuid4().hex}
+              status, _ = call("/auth/v1/signup", "POST", credentials)
+              assert status in (200, 201), ("signup", status)
+              status, session = call("/auth/v1/token?grant_type=password", "POST", credentials)
+              assert status == 200, ("login", status)
+              return session["user"]["id"], session["access_token"]
+          a, ta = account()
+          b, tb = account()
+          assert a != b
+          table = "/rest/v1/ek_cloud_backups"
+          status, _ = call(table, "POST", {"id": a, "progress": {"test": 1}}, ta)
+          assert status == 201, ("own insert", status)
+          status, rows = call(table, token=ta)
+          assert status == 200 and len(rows) == 1 and rows[0]["id"] == a
+          status, rows = call(table, token=tb)
+          assert status == 200 and rows == [], ("cross-account read", status)
+          status, _ = call(table, "POST", {"id": a, "progress": {}}, tb)
+          assert status == 403, ("foreign insert", status)
+          status, rows = call(table + "?id=eq." + a, "PATCH", {"progress": {"test": 2}}, tb)
+          assert status == 200 and rows == [], ("foreign update", status)
+          status, rows = call(table, token=ta)
+          assert status == 200 and rows[0]["progress"] == {"test": 1}
+          status, _ = call(table)
+          assert status in (401, 403), ("anonymous read", status)
+          print("Auth and REST isolation checks passed")
+          PY
