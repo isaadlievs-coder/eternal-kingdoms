@@ -1,0 +1,30 @@
+name: Cloud backup security tests
+on:
+  push:
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/cloud-backup-tests.yml'
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - '.github/workflows/cloud-backup-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.39.2
+      - name: Start isolated database
+        run: |
+          if [ ! -f supabase/config.toml ]; then supabase init; fi
+          supabase db start
+      - name: Apply backup schema
+        run: psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f supabase/cloud-backups.sql
+      - name: Run RLS regression tests
+        run: supabase test db
