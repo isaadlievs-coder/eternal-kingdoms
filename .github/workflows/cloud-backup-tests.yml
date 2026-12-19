@@ -83,6 +83,19 @@ jobs:
           assert status == 200 and rows[0]["progress"] == {"test": 1}
           status, _ = call(table)
           assert status in (401, 403), ("anonymous read", status)
+          status, _ = call(table + "?id=eq." + a, "DELETE", token=tb)
+          assert status == 403, ("foreign delete", status)
+          status, _ = call(table + "?id=eq." + a, "DELETE", token=ta)
+          assert status == 403, ("owner delete prohibited", status)
+          status, _ = call(table + "?id=eq." + a, "PATCH", {"id": b}, ta)
+          assert status == 403, ("ownership transfer prohibited", status)
+          status, rows = call(table + "?id=eq." + a, "PATCH", {"progress": {"test": 3}, "updated_at": "2099-01-01T00:00:00Z"}, ta)
+          assert status == 200 and len(rows) == 1 and rows[0]["progress"] == {"test": 3}
+          assert not rows[0]["updated_at"].startswith("2099"), "client timestamp accepted"
+          status, _ = call(table + "?id=eq." + a, "PATCH", {"progress": {"oversize": "x" * 65536}}, ta)
+          assert status == 400, ("oversize backup", status)
+          status, rows = call(table, token=ta)
+          assert status == 200 and len(rows) == 1 and rows[0]["id"] == a and rows[0]["progress"] == {"test": 3}
           print("Auth and REST isolation checks passed")
           PY
   auth-email:
