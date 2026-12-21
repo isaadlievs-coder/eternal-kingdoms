@@ -109,6 +109,16 @@ jobs:
           assert status == 200 and len(rows) == 1 and rows[0]["id"] == b and rows[0]["progress"] == {"test": 4}
           status, rows = call(table, token=ta)
           assert status == 200 and len(rows) == 1 and rows[0]["id"] == a and rows[0]["progress"] == {"test": 3}
+          # An authenticated account cannot overwrite another backup via upsert.
+          headers = {"apikey": key, "Authorization": "Bearer " + tb, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=representation"}
+          req = urllib.request.Request(base + table + "?on_conflict=id", data=json.dumps({"id": a, "progress": {"test": 99}}).encode(), headers=headers, method="POST")
+          try:
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  raise AssertionError(("foreign upsert unexpectedly accepted", response.status))
+          except urllib.error.HTTPError as error:
+              assert error.code == 403, ("foreign upsert", error.code)
+          status, rows = call(table, token=ta)
+          assert status == 200 and len(rows) == 1 and rows[0]["progress"] == {"test": 3}
           # A malformed bearer token must never fall back to anonymous access.
           status, _ = call(table, token=ta + "invalid")
           assert status == 401, ("invalid token read", status)
