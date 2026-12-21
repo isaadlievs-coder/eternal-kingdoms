@@ -102,6 +102,13 @@ jobs:
           assert status == 400, ("oversize backup", status)
           status, rows = call(table, token=ta)
           assert status == 200 and len(rows) == 1 and rows[0]["id"] == a and rows[0]["progress"] == {"test": 3}
+          # A second account can save independently without exposing either backup.
+          status, _ = call(table, "POST", {"id": b, "progress": {"test": 4}}, tb)
+          assert status == 201, ("second account insert", status)
+          status, rows = call(table, token=tb)
+          assert status == 200 and len(rows) == 1 and rows[0]["id"] == b and rows[0]["progress"] == {"test": 4}
+          status, rows = call(table, token=ta)
+          assert status == 200 and len(rows) == 1 and rows[0]["id"] == a and rows[0]["progress"] == {"test": 3}
           print("Auth and REST isolation checks passed")
           PY
   auth-email:
