@@ -109,6 +109,13 @@ jobs:
           assert status == 200 and len(rows) == 1 and rows[0]["id"] == b and rows[0]["progress"] == {"test": 4}
           status, rows = call(table, token=ta)
           assert status == 200 and len(rows) == 1 and rows[0]["id"] == a and rows[0]["progress"] == {"test": 3}
+          # A malformed bearer token must never fall back to anonymous access.
+          status, _ = call(table, token=ta + "invalid")
+          assert status == 401, ("invalid token read", status)
+          status, _ = call(table + "?id=eq." + a, "PATCH", {"progress": {"test": 99}}, ta + "invalid")
+          assert status == 401, ("invalid token write", status)
+          status, rows = call(table, token=ta)
+          assert status == 200 and len(rows) == 1 and rows[0]["progress"] == {"test": 3}
           print("Auth and REST isolation checks passed")
           PY
   auth-email:
