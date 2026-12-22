@@ -119,6 +119,15 @@ jobs:
               assert error.code == 403, ("foreign upsert", error.code)
           status, rows = call(table, token=ta)
           assert status == 200 and len(rows) == 1 and rows[0]["progress"] == {"test": 3}
+          # Exercise the successful upsert path used by the backup client.
+          headers["Authorization"] = "Bearer " + ta
+          req = urllib.request.Request(base + table + "?on_conflict=id", data=json.dumps({"id": a, "progress": {"test": 3}}).encode(), headers=headers, method="POST")
+          with urllib.request.urlopen(req, timeout=30) as response:
+              assert response.status in (200, 201), ("own upsert", response.status)
+              rows = json.load(response)
+              assert len(rows) == 1 and rows[0]["id"] == a and rows[0]["progress"] == {"test": 3}
+          status, rows = call(table, token=tb)
+          assert status == 200 and len(rows) == 1 and rows[0]["id"] == b and rows[0]["progress"] == {"test": 4}
           # A malformed bearer token must never fall back to anonymous access.
           status, _ = call(table, token=ta + "invalid")
           assert status == 401, ("invalid token read", status)
