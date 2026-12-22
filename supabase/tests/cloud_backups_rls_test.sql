@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(10);
+select plan(13);
 insert into auth.users (id,email) values
 ('11111111-1111-4111-8111-111111111111','ek-rls-a@example.invalid'),
 ('22222222-2222-4222-8222-222222222222','ek-rls-b@example.invalid');
@@ -22,6 +22,11 @@ set local role anon;
 set local request.jwt.claim.sub = '';
 select throws_ok($$select id from public.ek_cloud_backups$$,'42501',null,'Anonymous cannot read backups');
 select throws_ok($$insert into public.ek_cloud_backups(id,progress) values ('22222222-2222-4222-8222-222222222222','{}')$$,'42501',null,'Anonymous cannot create backups');
+select throws_ok($update public.ek_cloud_backups set progress='{}'$,'42501',null,'Anonymous cannot update backups');
+select throws_ok($delete from public.ek_cloud_backups$,'42501',null,'Anonymous cannot delete backups');
+set local role authenticated;
+set local request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+select throws_ok($delete from public.ek_cloud_backups where id='11111111-1111-4111-8111-111111111111'$,'42501',null,'Owner cannot delete backup directly');
 reset role;
 select * from finish();
 rollback;
